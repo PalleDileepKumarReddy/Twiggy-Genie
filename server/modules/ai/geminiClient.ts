@@ -1,31 +1,30 @@
 import { GoogleGenAI } from '@google/genai';
-import { serverConfig } from '../../config/env.ts';
+import { resolveGeminiApiKey } from '../../config/env.ts';
 
 let cachedClient: GoogleGenAI | null = null;
+let cachedKey: string | null = null;
 
 export function isGeminiConfigured(): boolean {
-  return Boolean(
-    serverConfig.geminiApiKey &&
-      serverConfig.geminiApiKey !== 'MY_GEMINI_API_KEY' &&
-      serverConfig.geminiApiKey.trim().length > 0,
-  );
+  return resolveGeminiApiKey().length > 0;
 }
 
 export function getGeminiClient(): GoogleGenAI {
-  if (!isGeminiConfigured()) {
+  const apiKey = resolveGeminiApiKey();
+  if (!apiKey) {
     throw new Error(
-      'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets to enable Genie AI.',
+      'Gemini API key is not configured on the server. Add it in Settings > Secrets as Twiggygenie (or GEMINI_API_KEY in local .env) to enable Genie AI.',
     );
   }
-  if (!cachedClient) {
+  if (!cachedClient || cachedKey !== apiKey) {
     cachedClient = new GoogleGenAI({
-      apiKey: serverConfig.geminiApiKey,
+      apiKey,
       httpOptions: {
         headers: {
           'User-Agent': 'aistudio-build',
         },
       },
     });
+    cachedKey = apiKey;
   }
   return cachedClient;
 }
