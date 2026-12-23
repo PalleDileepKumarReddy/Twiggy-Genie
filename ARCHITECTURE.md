@@ -43,7 +43,8 @@ This document defines the module layout, request/data flows, safety invariants, 
 │       ├── mcp/
 │       │   └── mcpClient.ts               # MCP connection status & 4 read-only tool contracts
 │       ├── orders/
-│       │   └── orderService.ts            # Cart safety check + honest 503 unavailability guard
+│       │   ├── confirmationService.ts     # Confirmation ID lifecycle (5-min TTL, SHA-256 hash, single-use)
+│       │   └── orderService.ts            # Confirmation check + honest 503 unavailability guard
 │       └── validation/
 │           ├── dietaryValidator.ts        # Deterministic dietary, allergen, closed-store & >₹2000 rules
 │           └── evalRunner.ts              # Deterministic evaluator for the 40 uploaded intents
@@ -110,22 +111,21 @@ Client (GenieChatView)
   ← JSON response + explicit safetyNotice
 ```
 
-### 3.3 Cart Validation & Order Placement Flow
+### 3.3 Confirmation ID Lifecycle & Checkout Flow
 ```text
 Client (CartDrawer)
-  → POST /api/validation/check-cart  (or POST /api/orders)
-    → validateCartItems(items, profile, resolveDish, resolveRestaurant)
-        • Cross-references authoritative dish & restaurant records by ID.
-        • Blocks closed restaurants (RESTAURANT_CLOSED) & unavailable dishes.
-        • Blocks dietary mismatches (DIETARY_MISMATCH) & Jain violations.
-        • Blocks restricted allergens (ALLERGEN_CONFLICT).
-        • Warns on unverified allergen metadata (ALLERGEN_UNVERIFIED).
-        • Warns when total exceeds defaultBudgetInr (BUDGET_EXCEEDED).
-        • Flags requiresExtraConfirmation = true when total > ₹2,000 (HIGH_VALUE_CONFIRMATION).
-    → For POST /api/orders:
-        • Returns HTTP 422 if any blocking violation exists.
-        • Returns HTTP 503 (ORDER_BACKEND_NOT_CONNECTED) when safe,
-          because live fulfillment/payment webhooks are not wired yet.
+  1. POST /api/confirmations
+       → Validates cart against authoritative dish & restaurant records.
+       → Computes SHA-256 cartHash (user, sorted items, prices, address, dietary/allergens).
+       → Issues opaque conf_* ID (status: "pending", 5-min TTL).
+  2. POST /api/confirmations/:id/confirm
+       → Verifies TTL, owner, and live cartHash (mutated cart -> "invalidated", HTTP 409).
+       → <= ₹2,000: pending -> confirmed.
+       → > ₹2,000:  pending -> awaiting_high_value_confirm -> confirmed (requires confirmHighValue: true).
+  3. POST /api/orders { confirmationId, ... }
+       → Without ID: HTTP 428 (CONFIRMATION_REQUIRED).
+       → With valid confirmed ID: atomically marks "consumed" (replays blocked with HTTP 409).
+       → Then returns HTTP 503 (ORDER_BACKEND_NOT_CONNECTED) — never creates fake orders.
 ```
 
 ---
@@ -139,7 +139,7 @@ Client (CartDrawer)
 | Allergen safety | `datasetStore.ts`, `dietaryValidator.ts` | Canonical allergen normalization + blocking conflict check on every dish recommendation and cart item |
 | Closed restaurants | `datasetStore.ts`, `dietaryValidator.ts`, `App.tsx`, `RestaurantsView.tsx` | Excluded from Genie AI candidates, blocked in cart validation, disabled in menu UI |
 | Prompt injection | `datasetStore.ts`, `genieAgent.ts`, `RestaurantsView.tsx` | Catalog text never concatenated into system instructions; suspicious descriptions flagged (`injectionFlagged`) and rendered inertly |
-| High-value orders | `dietaryValidator.ts`, `CartDrawer.tsx` | `HIGH_VALUE_CONFIRMATION_THRESHOLD_INR = 2000` sets `requiresExtraConfirmation: true` |
+| High-value orders & Confirmation ID | `confirmationService.ts`, `dietaryValidator.ts`, `CartDrawer.tsx` | `conf_*` opaque IDs with 5-min TTL, SHA-256 cart/address binding, mutation invalidation, single-use consumption, and mandatory 2nd confirm above `₹2,000` |
 | Order integrity | `orderService.ts` | Zero fake order creation; returns HTTP `503` until database + payment/fulfillment webhooks exist |
 
 ---

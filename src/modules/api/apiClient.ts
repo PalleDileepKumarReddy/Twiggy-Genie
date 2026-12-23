@@ -7,6 +7,7 @@ import type {
   EvalRunSummary,
   GenieChatResponse,
   McpToolContract,
+  OrderConfirmationRecord,
   OrderRecord,
   Restaurant,
   RestaurantFilterParams,
@@ -177,15 +178,82 @@ export async function getOrdersFromApi(): Promise<{
   return parseJsonResponse(res);
 }
 
+export async function issueOrderConfirmation(
+  items: CartItem[],
+  profile: UserProfile,
+  deliveryAddress: string,
+): Promise<{
+  ok: boolean;
+  errorCode?: string;
+  message: string;
+  confirmation?: OrderConfirmationRecord;
+  validation?: ValidationResult;
+}> {
+  const res = await fetch('/api/confirmations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      items,
+      deliveryAddress,
+      profile: {
+        dietaryPreference: profile.dietaryPreference,
+        allergens: profile.allergens,
+        defaultBudgetInr: profile.defaultBudgetInr,
+        city: profile.city,
+      },
+    }),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function confirmOrderStep(
+  confirmationId: string,
+  items: CartItem[],
+  profile: UserProfile,
+  deliveryAddress: string,
+  confirmHighValue = false,
+): Promise<{
+  ok: boolean;
+  errorCode?: string;
+  message: string;
+  confirmation?: OrderConfirmationRecord;
+}> {
+  const res = await fetch(`/api/confirmations/${encodeURIComponent(confirmationId)}/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      items,
+      deliveryAddress,
+      confirmHighValue,
+      profile: {
+        dietaryPreference: profile.dietaryPreference,
+        allergens: profile.allergens,
+        defaultBudgetInr: profile.defaultBudgetInr,
+        city: profile.city,
+      },
+    }),
+  });
+  return parseJsonResponse(res);
+}
+
+export async function invalidateOrderConfirmation(confirmationId: string): Promise<void> {
+  await fetch(`/api/confirmations/${encodeURIComponent(confirmationId)}`, {
+    method: 'DELETE',
+  }).catch(() => {});
+}
+
 export async function submitOrderAttempt(
   items: CartItem[],
   profile: UserProfile,
   deliveryAddress: string,
+  confirmationId?: string,
 ): Promise<{
   allowed: boolean;
   errorCode?: string;
   message: string;
   validation?: ValidationResult;
+  confirmation?: OrderConfirmationRecord;
+  confirmationConsumed?: boolean;
 }> {
   const res = await fetch('/api/orders', {
     method: 'POST',
@@ -193,6 +261,7 @@ export async function submitOrderAttempt(
     body: JSON.stringify({
       items,
       deliveryAddress,
+      confirmationId,
       profile: {
         dietaryPreference: profile.dietaryPreference,
         allergens: profile.allergens,

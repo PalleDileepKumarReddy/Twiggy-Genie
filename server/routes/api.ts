@@ -18,6 +18,12 @@ import { loadAttachedDatasetIntoStore } from '../modules/database/externalDatase
 import { getFirestoreRepositoryStatus } from '../modules/database/firestoreRepository.ts';
 import { getMcpIntegrationStatus } from '../modules/mcp/mcpClient.ts';
 import {
+  advanceOrderConfirmation,
+  getOrderConfirmation,
+  invalidateOrderConfirmation,
+  issueOrderConfirmation,
+} from '../modules/orders/confirmationService.ts';
+import {
   attemptOrderPlacement,
   getOrderServiceAvailability,
   listOrdersForUser,
@@ -312,6 +318,53 @@ apiRouter.post('/genie/chat', async (req, res) => {
   }
 });
 
+// ---- Confirmation ID Lifecycle (5-min TTL, cart-hash bound, single-use) ----
+
+apiRouter.post('/confirmations', (req, res) => {
+  const uid = req.authContext?.uid || 'guest';
+  const items = Array.isArray(req.body?.items) ? (req.body.items as CartItem[]) : [];
+  const profile = parseProfileConstraints(req.body?.profile);
+  const deliveryAddress =
+    typeof req.body?.deliveryAddress === 'string' ? req.body.deliveryAddress.trim() : '';
+
+  const result = issueOrderConfirmation(uid, items, profile, deliveryAddress);
+  res.status(result.httpStatus).json(result);
+});
+
+apiRouter.get('/confirmations/:id', (req, res) => {
+  const uid = req.authContext?.uid || 'guest';
+  const id = String(req.params.id || '').trim();
+  const result = getOrderConfirmation(id, uid);
+  res.status(result.httpStatus).json(result);
+});
+
+apiRouter.post('/confirmations/:id/confirm', (req, res) => {
+  const uid = req.authContext?.uid || 'guest';
+  const id = String(req.params.id || '').trim();
+  const items = Array.isArray(req.body?.items) ? (req.body.items as CartItem[]) : [];
+  const profile = parseProfileConstraints(req.body?.profile);
+  const deliveryAddress =
+    typeof req.body?.deliveryAddress === 'string' ? req.body.deliveryAddress.trim() : '';
+  const confirmHighValue = req.body?.confirmHighValue === true;
+
+  const result = advanceOrderConfirmation(
+    id,
+    uid,
+    items,
+    profile,
+    deliveryAddress,
+    confirmHighValue,
+  );
+  res.status(result.httpStatus).json(result);
+});
+
+apiRouter.delete('/confirmations/:id', (req, res) => {
+  const uid = req.authContext?.uid || 'guest';
+  const id = String(req.params.id || '').trim();
+  const result = invalidateOrderConfirmation(id, uid);
+  res.status(result.httpStatus).json(result);
+});
+
 // ---- Orders (No Fake Order Placement) ----
 
 apiRouter.get('/orders', async (req, res) => {
@@ -321,12 +374,15 @@ apiRouter.get('/orders', async (req, res) => {
 });
 
 apiRouter.post('/orders', (req, res) => {
+  const uid = req.authContext?.uid || 'guest';
   const items = Array.isArray(req.body?.items) ? (req.body.items as CartItem[]) : [];
   const profile = parseProfileConstraints(req.body?.profile);
   const deliveryAddress =
     typeof req.body?.deliveryAddress === 'string' ? req.body.deliveryAddress.trim() : '';
+  const confirmationId =
+    typeof req.body?.confirmationId === 'string' ? req.body.confirmationId.trim() : undefined;
 
-  const attempt = attemptOrderPlacement(items, profile, deliveryAddress);
+  const attempt = attemptOrderPlacement(items, profile, deliveryAddress, confirmationId, uid);
   res.status(attempt.httpStatus).json(attempt);
 });
 

@@ -129,6 +129,31 @@ export interface ValidationResult {
   blockedDishIds: string[];
 }
 
+export type ConfirmationStatus =
+  | 'pending'
+  | 'awaiting_high_value_confirm'
+  | 'confirmed'
+  | 'consumed'
+  | 'invalidated'
+  | 'expired';
+
+export interface OrderConfirmationRecord {
+  confirmationId: string;
+  status: ConfirmationStatus;
+  cartHash: string;
+  estimatedTotalInr: number;
+  itemCount: number;
+  deliveryAddressSnapshot: string;
+  requiresExtraConfirmation: boolean;
+  highValueConfirmed: boolean;
+  createdAt: string;
+  expiresAt: string;
+  confirmedAt?: string;
+  consumedAt?: string;
+  invalidatedReason?: string;
+  validation: ValidationResult;
+}
+
 export interface GenieParsedIntent {
   summary: string;
   keywords: string[];

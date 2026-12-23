@@ -1,10 +1,15 @@
-import type { CartItem, OrderRecord } from '../../../src/shared/types.ts';
+import type {
+  CartItem,
+  OrderConfirmationRecord,
+  OrderRecord,
+} from '../../../src/shared/types.ts';
 import { serverConfig } from '../../config/env.ts';
 import { catalogStore } from '../database/datasetStore.ts';
 import {
   validateCartItems,
   type ProfileConstraints,
 } from '../validation/dietaryValidator.ts';
+import { verifyAndConsumeConfirmation } from './confirmationService.ts';
 
 export interface PlaceOrderAttemptResult {
   allowed: boolean;
@@ -12,6 +17,8 @@ export interface PlaceOrderAttemptResult {
   errorCode?: string;
   message: string;
   validation?: ReturnType<typeof validateCartItems>;
+  confirmation?: OrderConfirmationRecord;
+  confirmationConsumed?: boolean;
 }
 
 export function getOrderServiceAvailability(): {
@@ -51,13 +58,15 @@ export async function listOrdersForUser(_uid: string): Promise<{
 }
 
 /**
- * Strictly validates cart safety first, then refuses fake order creation when
- * persistent fulfillment backend is not live.
+ * Strictly validates cart safety and single-use Confirmation ID lifecycle first,
+ * then refuses fake order creation when persistent fulfillment backend is not live.
  */
 export function attemptOrderPlacement(
   items: CartItem[],
   profile: ProfileConstraints,
   deliveryAddress: string,
+  confirmationId?: string,
+  uid = 'guest',
 ): PlaceOrderAttemptResult {
   if (!Array.isArray(items) || items.length === 0) {
     return {
@@ -88,8 +97,40 @@ export function attemptOrderPlacement(
       allowed: false,
       httpStatus: 422,
       errorCode: 'DIETARY_OR_ALLERGEN_VIOLATION',
-      message: 'Order blocked by backend dietary/allergen safety validation. Resolve flagged items in your bag.',
+      message:
+        'Order blocked by backend dietary/allergen safety validation. Resolve flagged items in your bag.',
       validation,
+    };
+  }
+
+  if (!confirmationId || !confirmationId.trim()) {
+    return {
+      allowed: false,
+      httpStatus: 428,
+      errorCode: 'CONFIRMATION_REQUIRED',
+      message: validation.requiresExtraConfirmation
+        ? 'Generate and complete both confirmations (high-value order > ₹2,000) before submitting checkout.'
+        : 'Generate and confirm a Confirmation ID before submitting checkout.',
+      validation,
+    };
+  }
+
+  const consumed = verifyAndConsumeConfirmation(
+    confirmationId.trim(),
+    uid,
+    items,
+    profile,
+    deliveryAddress,
+  );
+  if (!consumed.ok) {
+    return {
+      allowed: false,
+      httpStatus: consumed.httpStatus,
+      errorCode: consumed.errorCode,
+      message: consumed.message,
+      validation,
+      confirmation: consumed.confirmation,
+      confirmationConsumed: false,
     };
   }
 
@@ -99,8 +140,10 @@ export function attemptOrderPlacement(
       allowed: false,
       httpStatus: 503,
       errorCode: 'ORDER_BACKEND_NOT_CONNECTED',
-      message: availability.reason,
+      message: `Confirmation ID ${consumed.confirmation?.confirmationId} was verified and consumed (single-use). ${availability.reason}`,
       validation,
+      confirmation: consumed.confirmation,
+      confirmationConsumed: true,
     };
   }
 
@@ -110,5 +153,7 @@ export function attemptOrderPlacement(
     errorCode: 'ORDER_BACKEND_NOT_CONNECTED',
     message: 'Order fulfillment provider not wired.',
     validation,
+    confirmation: consumed.confirmation,
+    confirmationConsumed: true,
   };
 }
