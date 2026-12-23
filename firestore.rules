@@ -1,0 +1,194 @@
+rules_version = '2';
+
+// Twiggy Genie — Production Firestore Security Rules (Eight Pillars)
+// NOTE: Pending Firebase project provisioning (ProvisionFirebase returned Precondition check failed).
+// Please review and run @firebase/eslint-plugin-security-rules before deploying broadly.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isValidDietaryType(val) {
+      return val is string && val in ['veg', 'nonveg', 'jain', 'eggetarian'];
+    }
+
+    function isValidStringList(val, maxSize) {
+      return val is list
+        && val.size() <= maxSize
+        && (val.size() == 0 || val[0] is string);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'email', 'city',
+          'dietaryPreference', 'allergens', 'defaultBudgetInr',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'phone', 'city',
+          'deliveryAddressLine', 'deliveryLandmark', 'pincode',
+          'dietaryPreference', 'allergens', 'defaultBudgetInr',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 20))
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && (!('deliveryAddressLine' in data) || (data.deliveryAddressLine is string && data.deliveryAddressLine.size() <= 240))
+        && (!('deliveryLandmark' in data) || (data.deliveryLandmark is string && data.deliveryLandmark.size() <= 120))
+        && (!('pincode' in data) || (data.pincode is string && data.pincode.size() <= 6 && (data.pincode.size() == 0 || data.pincode.matches('^[0-9]{6}$'))))
+        && isValidDietaryType(data.dietaryPreference)
+        && isValidStringList(data.allergens, 16)
+        && data.defaultBudgetInr is number && data.defaultBudgetInr >= 100 && data.defaultBudgetInr <= 50000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data, userId) {
+      return data.keys().hasAll([
+          'orderId', 'userId', 'restaurantId', 'restaurantName',
+          'status', 'subtotalInr', 'gstInr', 'deliveryFeeInr',
+          'totalInr', 'deliveryAddressSnapshot', 'dietaryValidationPassed',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'userId', 'restaurantId', 'restaurantName',
+          'status', 'subtotalInr', 'gstInr', 'deliveryFeeInr',
+          'totalInr', 'deliveryAddressSnapshot', 'dietaryValidationPassed',
+          'estimatedDeliveryMin', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orderId)
+        && data.userId == userId
+        && isValidId(data.restaurantId)
+        && data.restaurantName is string && data.restaurantName.size() >= 1 && data.restaurantName.size() <= 140
+        && data.status is string && data.status in ['received', 'confirmed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled']
+        && data.subtotalInr is number && data.subtotalInr >= 0
+        && data.gstInr is number && data.gstInr >= 0
+        && data.deliveryFeeInr is number && data.deliveryFeeInr >= 0
+        && data.totalInr is number && data.totalInr >= 0
+        && data.deliveryAddressSnapshot is string && data.deliveryAddressSnapshot.size() >= 5 && data.deliveryAddressSnapshot.size() <= 400
+        && data.dietaryValidationPassed is bool
+        && (!('estimatedDeliveryMin' in data) || (data.estimatedDeliveryMin is int && data.estimatedDeliveryMin >= 5 && data.estimatedDeliveryMin <= 180))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // PII-isolated private user profiles
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isVerifiedOwner(userId) || isAdmin());
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isVerifiedOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'phone', 'city', 'deliveryAddressLine',
+            'deliveryLandmark', 'pincode', 'dietaryPreference',
+            'allergens', 'defaultBudgetInr', 'updatedAt'
+          ]))
+          || isAdmin()
+        );
+
+      allow delete: if false;
+
+      // Owner-scoped customer orders (writes restricted to verified server/admin workflows)
+      match /orders/{orderId} {
+        allow get: if isValidId(userId) && isValidId(orderId) && (isVerifiedOwner(userId) || isAdmin());
+        allow list: if isVerifiedOwner(userId) && resource.data.userId == request.auth.uid;
+
+        // Direct client order creation intentionally locked to admin/server fulfillment pipeline
+        allow create: if isAdmin()
+          && isValidId(userId)
+          && isValidId(orderId)
+          && isValidOrder(incoming(), userId)
+          && incoming().dietaryValidationPassed == true
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        // Terminal states ('delivered', 'cancelled') are locked for non-admin writes
+        allow update: if isAdmin()
+          && isValidId(userId)
+          && isValidId(orderId)
+          && isValidOrder(incoming(), userId)
+          && existing().status != 'delivered'
+          && existing().status != 'cancelled'
+          && incoming().userId == existing().userId
+          && incoming().orderId == existing().orderId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'estimatedDeliveryMin', 'updatedAt']);
+
+        allow delete: if false;
+
+        match /items/{itemId} {
+          allow get: if isValidId(userId) && isValidId(orderId) && isValidId(itemId) && (isVerifiedOwner(userId) || isAdmin());
+          allow list: if isVerifiedOwner(userId)
+            && get(/databases/$(database)/documents/users/$(userId)/orders/$(orderId)).data.userId == request.auth.uid;
+          allow write: if false;
+        }
+      }
+    }
+
+    // Public catalog: imported restaurants & dishes (writes restricted to admin/import pipeline)
+    match /restaurants/{restaurantId} {
+      allow get: if isValidId(restaurantId);
+      allow list: if resource.data.isOpen == true || resource.data.isOpen == false;
+      allow create, update, delete: if isAdmin() && isValidId(restaurantId);
+
+      match /dishes/{dishId} {
+        allow get: if isValidId(restaurantId) && isValidId(dishId);
+        allow list: if resource.data.restaurantId == restaurantId;
+        allow create, update, delete: if isAdmin() && isValidId(restaurantId) && isValidId(dishId);
+      }
+    }
+
+    // Admin registry (read-only self check; managed externally via console/IAM)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+  }
+}

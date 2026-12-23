@@ -1,0 +1,6 @@
+{
+  "name": "Twiggy Genie",
+  "description": "AI-powered food ordering platform for India with backend dietary and allergen validation, Firebase Auth & Firestore architecture, and remote MCP Streamable HTTP readiness.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

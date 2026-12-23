@@ -1,0 +1,307 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing city, delivery address, dietary preferences, allergens, and default budget.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "deliveryAddressLine": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "deliveryLandmark": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "pincode": {
+          "type": "string",
+          "pattern": "^[0-9]{6}$",
+          "maxLength": 6
+        },
+        "dietaryPreference": {
+          "type": "string",
+          "enum": ["veg", "nonveg", "jain", "eggetarian"],
+          "maxLength": 20
+        },
+        "allergens": {
+          "type": "array",
+          "description": "Strictly bounded list (<= 16 items) of allergen identifiers."
+        },
+        "defaultBudgetInr": {
+          "type": "number",
+          "description": "Default per-meal or order budget in INR."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "fullName", "email", "city", "dietaryPreference", "allergens", "defaultBudgetInr", "createdAt", "updatedAt"]
+    },
+    "Restaurant": {
+      "title": "Restaurant",
+      "description": "External catalog restaurant entity (target capacity: 120 restaurants).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "locality": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "cuisines": {
+          "type": "array",
+          "description": "Bounded list (<= 10) of cuisine strings."
+        },
+        "dietaryTags": {
+          "type": "array",
+          "description": "Bounded list (<= 4) of supported dietary classifications."
+        },
+        "rating": {
+          "type": "number"
+        },
+        "reviewCount": {
+          "type": "integer"
+        },
+        "costForTwoInr": {
+          "type": "number"
+        },
+        "deliveryTimeMin": {
+          "type": "integer"
+        },
+        "isOpen": {
+          "type": "boolean"
+        },
+        "kitchenNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "city", "cuisines", "dietaryTags", "rating", "costForTwoInr", "deliveryTimeMin", "isOpen"]
+    },
+    "Dish": {
+      "title": "Dish",
+      "description": "Menu item belonging to a restaurant (target capacity: 3000 dishes across 120 restaurants).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "priceInr": {
+          "type": "number"
+        },
+        "dietaryType": {
+          "type": "string",
+          "enum": ["veg", "nonveg", "jain", "eggetarian"],
+          "maxLength": 20
+        },
+        "containsOnionGarlic": {
+          "type": "boolean"
+        },
+        "containsRootVegetables": {
+          "type": "boolean"
+        },
+        "allergens": {
+          "type": "array",
+          "description": "Bounded list (<= 16) of verified allergen keys."
+        },
+        "allergenVerificationSource": {
+          "type": "string",
+          "enum": ["restaurant_declared", "lab_verified", "unverified"],
+          "maxLength": 32
+        },
+        "spiceLevel": {
+          "type": "string",
+          "enum": ["mild", "medium", "hot"],
+          "maxLength": 16
+        },
+        "rating": {
+          "type": "number"
+        },
+        "isAvailable": {
+          "type": "boolean"
+        }
+      },
+      "required": ["id", "restaurantId", "name", "category", "priceInr", "dietaryType", "allergens", "allergenVerificationSource", "isAvailable"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Immutable customer food order record created only after backend validation and payment confirmation.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "restaurantName": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "status": {
+          "type": "string",
+          "enum": ["received", "confirmed", "preparing", "out_for_delivery", "delivered", "cancelled"],
+          "maxLength": 24
+        },
+        "subtotalInr": {
+          "type": "number"
+        },
+        "gstInr": {
+          "type": "number"
+        },
+        "deliveryFeeInr": {
+          "type": "number"
+        },
+        "totalInr": {
+          "type": "number"
+        },
+        "deliveryAddressSnapshot": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "dietaryValidationPassed": {
+          "type": "boolean"
+        },
+        "estimatedDeliveryMin": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["orderId", "userId", "restaurantId", "restaurantName", "status", "subtotalInr", "gstInr", "deliveryFeeInr", "totalInr", "deliveryAddressSnapshot", "dietaryValidationPassed", "createdAt", "updatedAt"]
+    },
+    "OrderItem": {
+      "title": "OrderItem",
+      "description": "Line item stored inside orders/{orderId}/items subcollection for scalability.",
+      "type": "object",
+      "properties": {
+        "dishId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "unitPriceInr": {
+          "type": "number"
+        },
+        "dietaryType": {
+          "type": "string",
+          "enum": ["veg", "nonveg", "jain", "eggetarian"],
+          "maxLength": 20
+        }
+      },
+      "required": ["dishId", "name", "quantity", "unitPriceInr", "dietaryType"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles isolated by owner UID (contains PII such as email, phone, and delivery address)."
+    },
+    "/restaurants/{restaurantId}": {
+      "schema": { "$ref": "#/entities/Restaurant" },
+      "description": "Public read-only restaurant catalog imported from external dataset (up to 120 restaurants)."
+    },
+    "/restaurants/{restaurantId}/dishes/{dishId}": {
+      "schema": { "$ref": "#/entities/Dish" },
+      "description": "Public read-only dish menu items under each restaurant (up to 3000 dishes total)."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Owner-scoped customer orders. Status updates restricted to trusted backend/admin writes."
+    },
+    "/users/{userId}/orders/{orderId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderItem" },
+      "description": "Immutable line items subcollection belonging to a customer order."
+    }
+  }
+}
